@@ -101,6 +101,7 @@
 これは引数を後ろから評価するため、factorial-altはenvを書き換え、後に変数nを探すのに使うので退避の必要があるが、factorialではそうでない。
 反対にfactorialではarglを退避しているが、factorial-altでは退避をしていない。
 factorialではnをarglに入れたあとfactorialをさらに実行するので、arglの退避の必要があった。
+どちらも退避を行うレジスタの数は変わらないため、効率性に違いはない。
 
 
 ## factorial-alt
