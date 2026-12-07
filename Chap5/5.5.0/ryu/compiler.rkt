@@ -168,26 +168,31 @@
                             (compile-procedure-call target linkage)))))
 
 (define (construct-arglist operand-codes)
-  (let ((operand-codes (reverse operand-codes)))
-    (if (null? operand-codes)
-        (make-instruction-sequence
-         '()
-         '(argl)
-         '((assign argl (const ()))))
-        (let ((code-to-get-last-arg
-               (append-instruction-sequences
-                (car operand-codes)
-                (make-instruction-sequence
-                 '(val)
-                 '(argl)
-                 '((assign argl (op list) (reg val)))))))
-          (if (null? (cdr operand-codes))
-              code-to-get-last-arg
-              (preserving
-               '(env)
-               code-to-get-last-arg
-               (code-to-get-rest-args
-                (cdr operand-codes))))))))
+  (if (null? operand-codes)
+      (make-instruction-sequence
+       '()
+       '(argl)
+       '((assign argl (const ()))))
+      (append-instruction-sequences
+       (let ((code-to-get-first-arg
+              (append-instruction-sequences
+               (car operand-codes)
+               (make-instruction-sequence
+                '(val)
+                '(argl)
+                '((assign argl (op list) (reg val)))))))
+         (if (null? (cdr operand-codes))
+             code-to-get-first-arg
+             (preserving
+              '(env)
+              code-to-get-first-arg
+              (code-to-get-rest-args
+               (cdr operand-codes)))))
+       ;; cons で逆順に蓄積した引数を、元の順序に戻す
+       (make-instruction-sequence
+        '(argl)
+        '(argl)
+        '((assign argl (op reverse) (reg argl)))))))
 
 (define (code-to-get-rest-args operand-codes)
   (let ((code-for-next-arg
