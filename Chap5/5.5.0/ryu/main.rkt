@@ -17,4 +17,4 @@
    (display instruction)
    (newline))
  (statements
-  (compile '(f a b c) 'val 'next)))
+  (compile '42 'val 'next)))
