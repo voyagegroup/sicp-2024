@@ -168,26 +168,31 @@
                             (compile-procedure-call target linkage)))))
 
 (define (construct-arglist operand-codes)
-  (let ((operand-codes (reverse operand-codes)))
-    (if (null? operand-codes)
-        (make-instruction-sequence
-         '()
-         '(argl)
-         '((assign argl (const ()))))
-        (let ((code-to-get-last-arg
-               (append-instruction-sequences
-                (car operand-codes)
-                (make-instruction-sequence
-                 '(val)
-                 '(argl)
-                 '((assign argl (op list) (reg val)))))))
-          (if (null? (cdr operand-codes))
-              code-to-get-last-arg
-              (preserving
-               '(env)
-               code-to-get-last-arg
-               (code-to-get-rest-args
-                (cdr operand-codes))))))))
+  (if (null? operand-codes)
+      (make-instruction-sequence
+       '()
+       '(argl)
+       '((assign argl (const ()))))
+      (append-instruction-sequences
+       (let ((code-to-get-first-arg
+              (append-instruction-sequences
+               (car operand-codes)
+               (make-instruction-sequence
+                '(val)
+                '(argl)
+                '((assign argl (op list) (reg val)))))))
+         (if (null? (cdr operand-codes))
+             code-to-get-first-arg
+             (preserving
+              '(env)
+              code-to-get-first-arg
+              (code-to-get-rest-args
+               (cdr operand-codes)))))
+       ;; cons で逆順に蓄積した引数を、元の順序に戻す
+       (make-instruction-sequence
+        '(argl)
+        '(argl)
+        '((assign argl (op reverse) (reg argl)))))))
 
 (define (code-to-get-rest-args operand-codes)
   (let ((code-for-next-arg
@@ -313,19 +318,16 @@
   (if (null? regs)
       (append-instruction-sequences seq1 seq2)
       (let ((first-reg (car regs)))
-        (if (and (needs-register? seq2 first-reg)
-                 (modifies-register? seq1 first-reg))
-            (preserving (cdr regs)
-                        (make-instruction-sequence
-                         (list-union (list first-reg)
-                                     (registers-needed seq1))
-                         (list-difference (registers-modified seq1)
-                                          (list first-reg))
-                         (append `((save ,first-reg))
-                                 (statements seq1)
-                                 `((restore ,first-reg))))
-                        seq2)
-            (preserving (cdr regs) seq1 seq2)))))
+        (preserving (cdr regs)
+                    (make-instruction-sequence
+                     (list-union (list first-reg)
+                                 (registers-needed seq1))
+                     (list-difference (registers-modified seq1)
+                                      (list first-reg))
+                     (append `((save ,first-reg))
+                             (statements seq1)
+                             `((restore ,first-reg))))
+                    seq2))))
 
 
 (define (tack-on-instruction-sequence seq body-seq)
