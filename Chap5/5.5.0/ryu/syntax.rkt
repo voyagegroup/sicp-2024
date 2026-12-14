@@ -189,3 +189,9 @@
 ;; コンパイル済み手続きの呼び出しで変更されうるレジスタ
 
 (define all-regs '(env proc val argl continue arg1 arg2))
+
+
+; opne コードかチェック
+(define (open-code? exp)
+  (and (application? exp)
+       (memq (operator exp) '(= * - +))))

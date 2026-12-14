@@ -15,6 +15,8 @@
                            target
                            linkage))
         ((cond? exp) (compile (cond->if exp) target linkage))
+        ((open-code? exp)
+         (compile-open-coded exp target linkage))
         ((application? exp)
          (compile-application exp target linkage))
         (else
@@ -361,10 +363,23 @@
        '(arg1 arg2)
        '()
        '())))))
-  
 
-
-
+(define (compile-open-coded exp target linkage)
+  (let ((args (operands exp)))
+    (if (not (= (length args) 2))
+        (error "Expected two operands -- COMPILE-OPEN-CODED"
+               exp)
+        (end-with-linkage
+         linkage
+         (append-instruction-sequences
+          (spread-arguments args)
+          (make-instruction-sequence
+           '(arg1 arg2)
+           (list target)
+           `((assign ,target
+                     (op ,(operator exp))
+                     (reg arg1)
+                     (reg arg2)))))))))
 
 
 
@@ -380,5 +395,6 @@
 
 
                                     
+
 
 
