@@ -344,7 +344,24 @@
                (registers-modified seq2))
    (append (statements seq1) (statements seq2))))
 
-
+; 5.38 a
+; spread-argumentsは被演算子のリストをとり, 連続した引数レジスタを標的として被演算子を翻訳する
+(define (spread-arguments operands)
+  (let ((arg1-code
+         (compile (car operands) 'arg1 'next))
+        (arg2-code
+         (compile (cadr operands) 'arg2 'next)))
+    (preserving
+     '(env)
+     arg1-code
+     (preserving
+      '(arg1)
+      arg2-code
+      (make-instruction-sequence
+       '(arg1 arg2)
+       '()
+       '())))))
+  
 
 
 
