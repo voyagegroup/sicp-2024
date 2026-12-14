@@ -10,17 +10,21 @@
    (lambda (instruction)
      (display instruction)
      (newline))
-   (statements (compile exp 'val 'next))))
+   (statements (compile exp 'val 'next '()))))
 
-(for-each
- (lambda (instruction)
-   (display instruction)
-   (newline))
- (statements
-  (compile
-   '(define (factorial n)
-      (if (= n 1)
-          1
-          (* (factorial (- n 1)) n)))
-   'val
-   'next)))
+(display "=== 入れ子のlambda ===")
+(newline)
+
+(show-code
+ '(lambda (x y)
+    (lambda (a b)
+      (lambda (z)
+        (+ x z)))))
+
+(display "=== 兄弟のlambda ===")
+(newline)
+
+(show-code
+ '(lambda (x)
+    (lambda (a) a)
+    (lambda (b) b)))
