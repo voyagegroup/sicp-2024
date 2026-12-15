@@ -1,22 +1,25 @@
-(define (compile exp target linkage)
+(define (compile exp target linkage compile-env)
   (cond ((self-evaluating? exp)
-         (compile-self-evaluating exp target linkage))
-        ((quoted? exp) (compile-quoted exp target linkage))
+         (compile-self-evaluating exp target linkage compile-env))
+        ((quoted? exp) (compile-quoted exp target linkage compile-env))
         ((variable? exp)
-         (compile-variable exp target linkage))
+         (compile-variable exp target linkage compile-env))
         ((assignment? exp)
-         (compile-assignment exp target linkage))
+         (compile-assignment exp target linkage compile-env))
         ((definition? exp)
-         (compile-definition exp target linkage))
-        ((if? exp) (compile-if exp target linkage))
-        ((lambda? exp) (compile-lambda exp target linkage))
+         (compile-definition exp target linkage compile-env))
+        ((if? exp) (compile-if exp target linkage compile-env))
+        ((lambda? exp) (compile-lambda exp target linkage compile-env))
         ((begin? exp)
          (compile-sequence (begin-actions exp)
                            target
-                           linkage))
-        ((cond? exp) (compile (cond->if exp) target linkage))
+                           linkage
+                           compile-env))
+        ((cond? exp) (compile (cond->if exp) target linkage compile-env))
+        ((open-code? exp)
+         (compile-open-coded exp target linkage compile-env))
         ((application? exp)
-         (compile-application exp target linkage))
+         (compile-application exp target linkage compile-env))
         (else
          (error "Unknown expression type -- COMPILE" exp))))
 
@@ -45,17 +48,17 @@
               (compile-linkage linkage)))
 
 ; 単純式の翻訳
-(define (compile-self-evaluating exp target linkage)
+(define (compile-self-evaluating exp target linkage compile-env)
   (end-with-linkage linkage
                     (make-instruction-sequence '() (list target)
                                                `((assign , target (const ,exp))))))
 
-(define (compile-quoted exp target linkage)
+(define (compile-quoted exp target linkage compile-env)
   (end-with-linkage linkage
                     (make-instruction-sequence '() (list target)
                                                `((assign , target (const , (text-of-quotation exp)))))))
 
-(define (compile-variable exp target linkage)
+(define (compile-variable exp target linkage compile-env)
   (end-with-linkage linkage
                     (make-instruction-sequence '(env) (list target)
                                                `((assign , target
@@ -64,10 +67,10 @@
                                                          (reg env))))))
 
 
-(define (compile-assignment exp target linkage)
+(define (compile-assignment exp target linkage compile-env)
   (let ((var (assignment-variable exp))
         (get-value-code
-         (compile (assignment-value exp) 'val 'next)))
+         (compile (assignment-value exp) 'val 'next compile-env)))
     (end-with-linkage linkage
                       (preserving '(env)
                                   get-value-code
@@ -79,10 +82,10 @@
                                                                (assign ,target (const ok))))))))
 
 
-(define (compile-definition  exp target linkage)
+(define (compile-definition  exp target linkage compile-env)
   (let ((var (definition-variable exp))
         (get-value-code
-         (compile (definition-value exp) 'val 'next)))
+         (compile (definition-value exp) 'val 'next compile-env)))
     (end-with-linkage linkage
                       (preserving '(env)
                                   get-value-code
@@ -94,18 +97,18 @@
                                                                (assign ,target (const ok))))))))
 
 ; 条件式の翻訳
-(define (compile-if exp target linkage)
+(define (compile-if exp target linkage compile-env)
   (let ((t-branch (make-label 'true-branch))
         (f-branch (make-label 'false-branch))
         (after-if (make-label 'after-if)))
     (let ((consequent-linkage
            (if (eq? linkage 'next) after-if linkage)))
-      (let ((p-code (compile (if-predicate exp) 'val 'next))
+      (let ((p-code (compile (if-predicate exp) 'val 'next compile-env))
             (c-code
              (compile
-              (if-consequent exp) target consequent-linkage))
+              (if-consequent exp) target consequent-linkage compile-env))
             (a-code
-             (compile (if-alternative exp) target linkage)))
+             (compile (if-alternative exp) target linkage compile-env)))
         (preserving '(env continue)
                     p-code
                     (append-instruction-sequences
@@ -118,15 +121,18 @@
                      after-if))))))
 
 ; 並びの翻訳
-(define (compile-sequence seq target linkage)
+; 5.40 再帰呼び出しにも渡す
+(define (compile-sequence seq target linkage compile-env)
   (if (last-exp? seq)
-      (compile (first-exp seq) target linkage)
-      (preserving '(env continue)
-                  (compile (first-exp seq) target 'next)
-                  (compile-sequence (rest-exps seq) target linkage))))
+      (compile (first-exp seq) target linkage compile-env)
+      (preserving
+       '(env continue)
+       (compile (first-exp seq) target 'next compile-env)
+       (compile-sequence
+        (rest-exps seq) target linkage compile-env))))
 
 ; lambda式の翻訳
-(define (compile-lambda exp target linkage)
+(define (compile-lambda exp target linkage compile-env)
   (let ((proc-entry (make-label 'entry))
         (after-lambda (make-label 'after-lambda)))
     (let ((lambda-linkage
@@ -139,27 +145,42 @@
                                                                (op make-compiled-procedure)
                                                                (label ,proc-entry)
                                                                (reg env)))))
-        (compile-lambda-body exp proc-entry))
+        (compile-lambda-body exp proc-entry compile-env))
        after-lambda))))
 
-(define (compile-lambda-body exp proc-entry)
+; 5.40 仮引数のリストをせん頭に追加して本体を翻訳
+(define (compile-lambda-body exp proc-entry compile-env)
   (let ((formals (lambda-parameters exp)))
+
+    ; 5.40 デバッグ
+    (display "body compile-env: ")
+    (display (cons formals compile-env))
+    (newline)
+    
     (append-instruction-sequences
-     (make-instruction-sequence '(env proc argl) '(env)
-                                `(,proc-entry
-                                  (assign env (op compiled-procedure-env) (reg proc))
-                                  (assign env
-                                          (op extend-environment)
-                                          (const ,formals)
-                                          (reg argl)
-                                          (reg env))))
-     (compile-sequence (lambda-body exp) 'val 'return))))
+     (make-instruction-sequence
+      '(env proc argl)
+      '(env)
+      `(,proc-entry
+        (assign env
+                (op compiled-procedure-env)
+                (reg proc))
+        (assign env
+                (op extend-environment)
+                (const ,formals)
+                (reg argl)
+                (reg env))))
+     (compile-sequence
+      (lambda-body exp)
+      'val
+      'return
+      (cons formals compile-env)))))
 
 ; 5.5.3 組み合わせの翻訳
-(define (compile-application exp target linkage)
-  (let ((proc-code (compile (operator exp) 'proc 'next))
+(define (compile-application exp target linkage compile-env)
+  (let ((proc-code (compile (operator exp) 'proc 'next compile-env))
         (operand-codes
-         (map (lambda (operand) (compile operand 'val 'next))
+         (map (lambda (operand) (compile operand 'val 'next compile-env))
               (operands exp))))
     (preserving '(env continue)
                 proc-code
@@ -344,12 +365,57 @@
                (registers-modified seq2))
    (append (statements seq1) (statements seq2))))
 
+; 5.38 a
+; spread-argumentsは被演算子のリストをとり, 連続した引数レジスタを標的として被演算子を翻訳する
+(define (spread-arguments operands compile-env)
+  (let ((arg1-code
+         (compile (car operands) 'arg1 'next compile-env))
+        (arg2-code
+         (compile (cadr operands) 'arg2 'next compile-env)))
+    (preserving
+     '(env)
+     arg1-code
+     (preserving
+      '(arg1)
+      arg2-code
+      (make-instruction-sequence
+       '(arg1 arg2)
+       '()
+       '())))))
 
+(define (compile-open-coded exp target linkage compile-env)
+  (let ((args (operands exp)))
+    (if (not (= (length args) 2))
+        (error "Expected two operands -- COMPILE-OPEN-CODED"
+               exp)
+        (end-with-linkage
+         linkage
+         (append-instruction-sequences
+          (spread-arguments args compile-env)
+          (make-instruction-sequence
+           '(arg1 arg2)
+           (list target)
+           `((assign ,target
+                     (op ,(operator exp))
+                     (reg arg1)
+                     (reg arg2)))))))))
 
-
-
-
-
+; 5.41
+(define (find-variable var compile-env)
+  (define (scan-frames frames frame-number)
+    (define (scan-vars vars displacement)
+      (cond ((null? vars)
+             (scan-frames (cdr frames)
+                          (+ frame-number 1)))
+            ((eq? var (car vars))
+             (list frame-number displacement))
+            (else
+             (scan-vars (cdr vars)
+                        (+ displacement 1)))))
+    (if (null? frames)
+        'not-found
+        (scan-vars (car frames) 0)))
+  (scan-frames compile-env 0))
 
 
 
@@ -363,5 +429,6 @@
 
 
                                     
+
 
 
