@@ -400,7 +400,22 @@
                      (reg arg1)
                      (reg arg2)))))))))
 
-
+; 5.41
+(define (find-variable var compile-env)
+  (define (scan-frames frames frame-number)
+    (define (scan-vars vars displacement)
+      (cond ((null? vars)
+             (scan-frames (cdr frames)
+                          (+ frame-number 1)))
+            ((eq? var (car vars))
+             (list frame-number displacement))
+            (else
+             (scan-vars (cdr vars)
+                        (+ displacement 1)))))
+    (if (null? frames)
+        'not-found
+        (scan-vars (car frames) 0)))
+  (scan-frames compile-env 0))
 
 
 
