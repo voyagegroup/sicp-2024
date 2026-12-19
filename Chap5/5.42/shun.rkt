@@ -746,7 +746,8 @@
                               `((assign ,target
                                         (const ,(text-of-quotation exp)))))))
 ;; 環境envから変数の値を探してtargetへ格納する。
-(define (compile-variable exp target linkage)
+(define (compile-variable exp target linkage ctenv)
+  (let ((adr (find-variable exp ctenv))))
   (end-with-linkage
    linkage
    (make-instruction-sequence '(env) (list target)
