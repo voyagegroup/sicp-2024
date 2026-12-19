@@ -896,6 +896,32 @@
         (compile-lambda-body exp proc-entry ctenv))
        after-lambda))))
 
+(define (filter predicate sequence)
+  (cond ((null? sequence) '())
+        ((predicate (car sequence))
+         (cons (car sequence)
+               (filter predicate (cdr sequence))))
+        (else (filter predicate (cdr sequence)))))
+
+; 4.43
+(define (scan-out-defines body)
+  (let ((defs (filter definition? body))
+        (non-defs (filter (lambda (x) (not (definition? x))) body)))
+    (if (null? defs)
+        body  ; defineがなければそのまま返す
+        (let ((vars (map definition-variable defs))
+              (vals (map definition-value defs)))
+          (list
+           (cons
+            (make-lambda
+             vars
+             (append
+              (map (lambda (var val) (list 'set! var val)) vars vals)
+              non-defs))
+            (map (lambda (var) ''*unassigned*) vars)))))))
+
+;(scan-out-defines '((define u 1) (+ u 1)))
+
 ;; 呼び出し時に、保存済み環境へ引数を束縛して本体を評価する命令を作る。
 (define (compile-lambda-body exp proc-entry ctenv)
   (let ((formals (lambda-parameters exp)))
@@ -906,7 +932,7 @@
         (assign env (op compiled-procedure-env) (reg proc))
         (assign env (op extend-environment)
                 (const ,formals) (reg argl) (reg env))))
-     (compile-sequence (lambda-body exp) 'val 'return (cons formals ctenv))))) ;5.40
+     (compile-sequence (scan-out-defines (lambda-body exp)) 'val 'return (cons formals ctenv))))) ;5.40
 
 ;; 手続き適用:演算子の値、引数の値を順に用意して呼び出す。
 (define (compile-application exp target linkage ctenv)
@@ -1499,19 +1525,5 @@
 
 (run-smoke-tests)
 
-(compile-and-go
- '(define f
-    ((lambda (x y)
-       (lambda (a b c d e)
-         ((lambda (y z) (* x y z));3,6,10
-          (* a b x);1,2,3
-          (+ c d x);3,4,3
-          )))
-     3 4))
- '())
-
-; input
-;(f 1 2 3 4 5)
-
-; value
-; 180
+(compile-and-eval '((lambda (x) (define u (+ x 1)) (define v (* x 2)) (+ x u v)) 10))
+; 41
