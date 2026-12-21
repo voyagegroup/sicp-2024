@@ -174,7 +174,7 @@
                 (reg argl)
                 (reg env))))
      (compile-sequence
-      (lambda-body exp)
+      (scan-out-defines (lambda-body exp))
       'val
       'return
       (cons formals compile-env)))))
@@ -467,6 +467,45 @@
         `((assign ,target (const ok)))))))))
 
 
+; 5.43
+(define (scan-out-defines body)
+  (define (transform definitions expressions)
+    (if (null? definitions)
+        expressions
+        (let ((variables
+               (map definition-variable definitions))
+              (assignments
+               (map
+                (lambda (definition)
+                  (list 'set!
+                        (definition-variable definition)
+                        (definition-value definition)))
+                definitions)))
+          ;; 手続き本体なので、変換した式をリストに包んで返す
+          (list
+           (cons
+            (make-lambda
+             variables
+             (append assignments expressions))
+            (map
+             (lambda (variable)
+               (list 'quote '*unassigned*))
+             variables))))))
+
+  (define (scan remaining definitions expressions)
+    (cond ((null? remaining)
+           (transform (reverse definitions)
+                      (reverse expressions)))
+          ((definition? (car remaining))
+           (scan (cdr remaining)
+                 (cons (car remaining) definitions)
+                 expressions))
+          (else
+           (scan (cdr remaining)
+                 definitions
+                 (cons (car remaining) expressions)))))
+
+  (scan body '() '()))
 
 
 
