@@ -58,6 +58,7 @@
                     (make-instruction-sequence '() (list target)
                                                `((assign , target (const , (text-of-quotation exp)))))))
 
+#| 5.42
 (define (compile-variable exp target linkage compile-env)
   (end-with-linkage linkage
                     (make-instruction-sequence '(env) (list target)
@@ -65,6 +66,7 @@
                                                          (op lookup-variable-value)
                                                          (const ,exp)
                                                          (reg env))))))
+
 
 
 (define (compile-assignment exp target linkage compile-env)
@@ -81,6 +83,7 @@
                                                                         (reg env))
                                                                (assign ,target (const ok))))))))
 
+|#
 
 (define (compile-definition  exp target linkage compile-env)
   (let ((var (definition-variable exp))
@@ -417,8 +420,51 @@
         (scan-vars (car frames) 0)))
   (scan-frames compile-env 0))
 
+; 5.42
+(define (compile-variable exp target linkage compile-env)
+  (let ((address (find-variable exp compile-env)))
+    (end-with-linkage
+     linkage
+     (make-instruction-sequence
+      '(env)
+      (list target)
+      (if (eq? address 'not-found)
+          `((assign ,target
+                    (op lookup-variable-value)
+                    (const ,exp)
+                    (reg env)))
+          `((assign ,target
+                    (op lexical-address-lookup)
+                    (const ,address)
+                    (reg env)))))))) 
 
-
+(define (compile-assignment exp target linkage compile-env)
+  (let* ((var (assignment-variable exp))
+         (address (find-variable var compile-env))
+         (get-value-code
+          (compile (assignment-value exp)
+                   'val
+                   'next
+                   compile-env)))
+    (end-with-linkage
+     linkage
+     (preserving
+      '(env)
+      get-value-code
+      (make-instruction-sequence
+       '(env val)
+       (list target)
+       (append
+        (if (eq? address 'not-found)
+            `((perform (op set-variable-value!)
+                       (const ,var)
+                       (reg val)
+                       (reg env)))
+            `((perform (op lexical-address-set!)
+                       (const ,address)
+                       (reg val)
+                       (reg env))))
+        `((assign ,target (const ok)))))))))
 
 
 
