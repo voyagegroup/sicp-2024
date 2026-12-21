@@ -16,7 +16,7 @@
                            linkage
                            compile-env))
         ((cond? exp) (compile (cond->if exp) target linkage compile-env))
-        ((open-code? exp)
+        ((open-code? exp compile-env)
          (compile-open-coded exp target linkage compile-env))
         ((application? exp)
          (compile-application exp target linkage compile-env))
