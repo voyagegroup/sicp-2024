@@ -16,7 +16,7 @@
                            linkage
                            compile-env))
         ((cond? exp) (compile (cond->if exp) target linkage compile-env))
-        ((open-code? exp)
+        ((open-code? exp compile-env)
          (compile-open-coded exp target linkage compile-env))
         ((application? exp)
          (compile-application exp target linkage compile-env))
@@ -58,6 +58,7 @@
                     (make-instruction-sequence '() (list target)
                                                `((assign , target (const , (text-of-quotation exp)))))))
 
+#| 5.42
 (define (compile-variable exp target linkage compile-env)
   (end-with-linkage linkage
                     (make-instruction-sequence '(env) (list target)
@@ -65,6 +66,7 @@
                                                          (op lookup-variable-value)
                                                          (const ,exp)
                                                          (reg env))))))
+
 
 
 (define (compile-assignment exp target linkage compile-env)
@@ -81,6 +83,7 @@
                                                                         (reg env))
                                                                (assign ,target (const ok))))))))
 
+|#
 
 (define (compile-definition  exp target linkage compile-env)
   (let ((var (definition-variable exp))
@@ -171,7 +174,7 @@
                 (reg argl)
                 (reg env))))
      (compile-sequence
-      (lambda-body exp)
+      (scan-out-defines (lambda-body exp))
       'val
       'return
       (cons formals compile-env)))))
@@ -417,10 +420,92 @@
         (scan-vars (car frames) 0)))
   (scan-frames compile-env 0))
 
+; 5.42
+(define (compile-variable exp target linkage compile-env)
+  (let ((address (find-variable exp compile-env)))
+    (end-with-linkage
+     linkage
+     (make-instruction-sequence
+      '(env)
+      (list target)
+      (if (eq? address 'not-found)
+          `((assign ,target
+                    (op lookup-variable-value)
+                    (const ,exp)
+                    (reg env)))
+          `((assign ,target
+                    (op lexical-address-lookup)
+                    (const ,address)
+                    (reg env)))))))) 
+
+(define (compile-assignment exp target linkage compile-env)
+  (let* ((var (assignment-variable exp))
+         (address (find-variable var compile-env))
+         (get-value-code
+          (compile (assignment-value exp)
+                   'val
+                   'next
+                   compile-env)))
+    (end-with-linkage
+     linkage
+     (preserving
+      '(env)
+      get-value-code
+      (make-instruction-sequence
+       '(env val)
+       (list target)
+       (append
+        (if (eq? address 'not-found)
+            `((perform (op set-variable-value!)
+                       (const ,var)
+                       (reg val)
+                       (reg env)))
+            `((perform (op lexical-address-set!)
+                       (const ,address)
+                       (reg val)
+                       (reg env))))
+        `((assign ,target (const ok)))))))))
 
 
+; 5.43
+(define (scan-out-defines body)
+  (define (transform definitions expressions)
+    (if (null? definitions)
+        expressions
+        (let ((variables
+               (map definition-variable definitions))
+              (assignments
+               (map
+                (lambda (definition)
+                  (list 'set!
+                        (definition-variable definition)
+                        (definition-value definition)))
+                definitions)))
+          ;; 手続き本体なので、変換した式をリストに包んで返す
+          (list
+           (cons
+            (make-lambda
+             variables
+             (append assignments expressions))
+            (map
+             (lambda (variable)
+               (list 'quote '*unassigned*))
+             variables))))))
 
+  (define (scan remaining definitions expressions)
+    (cond ((null? remaining)
+           (transform (reverse definitions)
+                      (reverse expressions)))
+          ((definition? (car remaining))
+           (scan (cdr remaining)
+                 (cons (car remaining) definitions)
+                 expressions))
+          (else
+           (scan (cdr remaining)
+                 definitions
+                 (cons (car remaining) expressions)))))
 
+  (scan body '() '()))
 
 
 

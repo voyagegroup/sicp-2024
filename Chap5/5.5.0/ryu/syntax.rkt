@@ -192,6 +192,8 @@
 
 
 ; opne コードかチェック
-(define (open-code? exp)
+(define (open-code? exp compile-env)
   (and (application? exp)
-       (memq (operator exp) '(= * - +))))
+       (memq (operator exp) '(= * - +))
+       (eq? (find-variable (operator exp) compile-env)
+            'not-found)))
